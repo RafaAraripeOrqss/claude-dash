@@ -63,8 +63,11 @@ def pins_file(cfg):
 # O ptyxis tem uma instância só: `ptyxis --new-window -- cmd` roda o cmd com o ambiente de quem abriu a
 # primeira janela, não o do painel. Se foi um lembrete do systemd disparado no login (16/11), o PATH é o
 # do systemd, sem ~/.local/bin, e o `claude` dá "comando não encontrado". Por isso o PATH vai explícito.
-# WAYLAND_DISPLAY/DISPLAY também: sem elas o Claude não acha a área de transferência (selecionar não copia).
-DISPLAY_ENV = [f"{k}={os.environ[k]}" for k in ("WAYLAND_DISPLAY", "DISPLAY") if os.environ.get(k)]
+# As variáveis da tela também: sem elas o Claude não grava na área de transferência (selecionar não copia e o
+# botão direito não cola). Em 30/11 faltou a XAUTHORITY: sem ela o Xwayland recusa a conexão, e o GNOME 50 não
+# oferece o clipboard pelo Wayland que o Claude usaria no lugar.
+DISPLAY_ENV = [f"{k}={os.environ[k]}" for k in ("WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE")
+               if os.environ.get(k)]
 LOCAL_BIN = os.path.join(HOME, ".local", "bin")
 _path = os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")
 CLAUDE_PATH = _path if LOCAL_BIN in _path.split(os.pathsep) else LOCAL_BIN + os.pathsep + _path
