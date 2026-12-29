@@ -26,6 +26,10 @@ foca a janela (o Ptyxis não deixa escolher a aba de fora).
     python3 claude_dash.py --text       # imprime a tabela (agrupada por conta) e sai
     python3 claude_dash.py --shot x.png # renderiza a janela em PNG e sai (--account <nome> escolhe a aba)
 
+PRs esperando merge: a faixa acima dos cards lista os PRs que algum chat registrou com `pr-aguardar`
+(pr_watch.py). O painel só lê o registro local; quem consulta o GitHub é a espera de cada chat. O merge
+sai do detalhe do PR, com uma consulta nova antes, e a espera do chat o acorda.
+
 Só para teste: CLAUDE_DASH_ACCOUNTS="Nome=/pasta;Outro=/pasta" substitui a lista ACCOUNTS.
 """
 import json
@@ -33,7 +37,10 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
+
+import pr_watch
 
 HOME = os.path.expanduser("~")
 DEFAULT_CFG = os.path.join(HOME, ".claude")
@@ -110,16 +117,6 @@ DBUS_IFACE = "de.lucaswerkmeister.ActivateWindowByTitle"
 
 
 # ----------------------------------------------------------------------------- dados
-def _proc_start(pid):
-    """starttime do /proc/<pid>/stat (campo 22); None se o processo não existe."""
-    try:
-        with open(f"/proc/{pid}/stat") as f:
-            rest = f.read().rsplit(")", 1)[1].split()
-        return rest[19]
-    except (OSError, IndexError):
-        return None
-
-
 def _project_dir(cfg, cwd):
     return os.path.join(proj_dir(cfg), re.sub(r"[^A-Za-z0-9]", "-", cwd))
 
@@ -359,7 +356,7 @@ def read_sessions(cfg, attached=None):
         pid = s.get("pid")
         if not pid:
             continue
-        start = _proc_start(pid)
+        start = pr_watch.proc_start(pid)
         if start is None or (s.get("procStart") and str(s["procStart"]) != start):
             continue  # morto ou pid reaproveitado
         if s.get("spare"):
@@ -450,6 +447,60 @@ def _print_rows(rows):
             print(f"{'':40}{s['last'][:110]}")
 
 
+# ----------------------------------------------------------------------------- PRs
+def merge_pr(pr):
+    """Mergeia o PR se ele segue pronto e no commit mostrado na tela. Devolve (ok, mensagem)."""
+    env = {**os.environ, "PATH": CLAUDE_PATH}
+    name = f"{pr['repo']} #{pr['number']}"
+    try:
+        now = pr_watch.consultar(pr["url"], env=env)
+        if now["situacao"] == "mergeado":
+            return True, f"{name} já estava mergeado"
+        if now["sha"] != pr["sha"]:
+            return False, f"{name} recebeu commit novo; confira de novo antes de mergear"
+        if now["situacao"] != "pronto":
+            return False, f"{name} não está pronto: {now['motivo'] or now['situacao']}"
+        # `update` no ruleset de master deixa todo PR BLOCKED, mesmo verde: só passa quem tem bypass, e o gh
+        # exige --admin para tentar. Check vermelho ou pendente já foi barrado acima.
+        admin = ["--admin"] if now["bloqueado"] else []
+        pr_watch._gh(["pr", "merge", pr["url"], "--merge", "--match-head-commit", pr["sha"], *admin], env)
+    except (pr_watch.GitHubError, ValueError, KeyError) as e:
+        return False, f"{name}: {e}"
+    return True, f"{name} mergeado em {pr['base']}"
+
+
+def after_merge(pr):
+    """Acorda as esperas vivas e tira do registro as que morreram com o chat. Devolve se algum chat foi avisado."""
+    alive = False
+    for e in pr["esperas"]:
+        if pr_watch.esperando(e):
+            pr_watch.cutucar(e)
+            alive = True
+        else:
+            pr_watch.apagar(e["path"])
+    return alive
+
+
+def message_markup(text):
+    """Markdown simples do PR (negrito, código, link, título) em marcação do Pango."""
+    from xml.sax.saxutils import escape, quoteattr
+    out = []
+    for part in re.split(r"(`[^`\n]+`|\[[^\]\n]+\]\(https?://[^)\s]+\)|https?://[^\s)]+)", text):
+        link = re.fullmatch(r"\[(.+)\]\((https?://.+)\)", part)
+        if link:
+            out.append(f"<a href={quoteattr(link[2])}>{escape(link[1].strip('`'))}</a>")
+        elif re.fullmatch(r"`[^`]+`", part):
+            out.append(f"<tt>{escape(part[1:-1])}</tt>")
+        elif re.match(r"https?://", part):
+            out.append(f"<a href={quoteattr(part)}>{escape(part)}</a>")
+        else:
+            out.append(escape(part))
+    s = "".join(out)
+    s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
+    s = re.sub(r"^#+ +(.+)$", r"<b>\1</b>", s, flags=re.M)
+    return re.sub(r"^( *)[-*] +", r"\1• ", s, flags=re.M)
+
+
 # ----------------------------------------------------------------------------- foco
 def activate(method, arg):
     from gi.repository import Gio, GLib
@@ -526,6 +577,18 @@ list.closed row.closed-row { border-radius: 12px; padding: 12px 14px; margin: 5p
                                 border-left: 7px solid alpha(@window_fg_color, 0.35);
                                 box-shadow: 0 1px 3px alpha(black, 0.35); }
 list.closed row.closed-row:hover { background: alpha(@window_fg_color, 0.13); }
+.prbar { margin: 8px 12px 0 12px; }
+.prbar label.head { font-weight: 800; font-size: 0.92em; color: alpha(@window_fg_color, 0.75); margin: 0 2px 4px 2px; }
+list.prs { background: transparent; }
+list.prs row.pr-row { border-radius: 10px; padding: 8px 12px; margin: 2px 0; background: alpha(@window_fg_color, 0.07);
+                      border-left: 7px solid alpha(@window_fg_color, 0.35); }
+list.prs row.pr-row:hover { background: alpha(@window_fg_color, 0.13); }
+list.prs row.pr-pronto { border-left-color: @purple_2; background: alpha(@purple_2, 0.20); }
+list.prs row.pr-pronto:hover { background: alpha(@purple_2, 0.28); }
+list.prs row.pr-fechado { opacity: 0.6; }
+list.prs label.title { font-weight: 700; }
+list.prs label.dim { color: alpha(@window_fg_color, 0.65); font-size: 0.9em; }
+.detail.pr-pronto { border-left-color: @purple_2; background: mix(@window_bg_color, @purple_2, 0.18); }
 flowboxchild.sess label.dim   { color: alpha(@window_fg_color, 0.65); font-size: 0.9em; }
 flowboxchild.sess label.last  { color: alpha(@window_fg_color, 0.85); font-size: 0.92em; }
 flowboxchild.sess label.status-idle,    flowboxchild.sess:backdrop label.status-idle    { color: @success_color; font-weight: 600; }
@@ -806,6 +869,172 @@ def run_gui():
             if msg:
                 self.toast(msg)
 
+    class PrBar(Gtk.Box):
+        """Faixa «esperando seu merge»: some quando nenhum chat está esperando PR."""
+
+        def __init__(self, win):
+            super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["prbar"], visible=False)
+            self.win = win
+            self.shown = None
+            self.head = Gtk.Label(xalign=0, css_classes=["head"])
+            self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, activate_on_single_click=True,
+                                    css_classes=["prs"])
+            self.list.connect("row-activated", lambda _l, row: win.pr_detail.open(row.pr))
+            self.scroll = Gtk.ScrolledWindow(child=self.list, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                             propagate_natural_height=True, max_content_height=230)
+            self.append(self.head)
+            self.append(self.scroll)
+
+        def refresh(self, prs):
+            lines = [(p, self.win.pr_line(p)) for p in prs]
+            key = [(p["url"], p["title"], p["situacao"], p["viva"], line) for p, line in lines]
+            if key == self.shown:
+                return
+            self.shown = key
+            self.set_visible(bool(prs))
+            ready = sum(p["viva"] and p["situacao"] == "pronto" for p in prs)
+            self.head.set_text(f"PRs esperando seu merge ({ready} pronto{'s' if ready != 1 else ''} de {len(prs)})")
+            while (row := self.list.get_row_at_index(0)) is not None:
+                self.list.remove(row)
+            for p, line in lines:
+                row = Gtk.ListBoxRow(activatable=True, css_classes=["pr-row", pr_class(p)])
+                row.pr = p
+                box = Gtk.Box(spacing=8)
+                text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
+                text.append(Gtk.Label(label=p["title"], xalign=0, ellipsize=Pango.EllipsizeMode.END,
+                                      css_classes=["title"]))
+                text.append(Gtk.Label(label=line, xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["dim"]))
+                box.append(text)
+                if not p["viva"]:
+                    x = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat", "circular"],
+                                   valign=Gtk.Align.CENTER, tooltip_text="Tirar da lista (o PR não muda)")
+                    x.connect("clicked", lambda _b, p=p: self.dismiss(p))
+                    box.append(x)
+                row.set_child(box)
+                self.list.append(row)
+
+        def dismiss(self, pr):
+            for e in pr["esperas"]:
+                pr_watch.apagar(e["path"])
+            self.win.refresh()
+
+    class PrDetail(Gtk.Box):
+        """Detalhe do PR sobre a janela: «Confere aqui», link, chat e o botão de mergear."""
+
+        def __init__(self, win):
+            super().__init__(css_classes=["scrim"], visible=False, hexpand=True, vexpand=True)
+            self.win, self.pr, self.merging = win, None, False
+            self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, css_classes=["detail"],
+                                 halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, width_request=680, hexpand=True)
+            self.title = Gtk.Label(xalign=0, wrap=True, css_classes=["title"])
+            self.sub = Gtk.Label(xalign=0, wrap=True, css_classes=["dim"])
+            self.text = Gtk.Label(xalign=0, yalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, selectable=True,
+                                  css_classes=["message"], margin_end=6)
+            scroll = Gtk.ScrolledWindow(child=self.text, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                        propagate_natural_height=True, max_content_height=480,
+                                        margin_top=10, margin_bottom=6)
+            self.note = Gtk.Label(xalign=0, wrap=True, css_classes=["error"], visible=False)
+            btns = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_top=6)
+            close = Gtk.Button(label="Fechar")
+            close.connect("clicked", lambda _b: self.hide())
+            self.chat = Gtk.Button(label="Ir para o chat")
+            self.chat.connect("clicked", self.on_chat)
+            web = Gtk.Button(label="Abrir no GitHub")
+            web.connect("clicked", lambda _b: Gtk.UriLauncher(uri=self.pr["url"]).launch(self.win, None, None))
+            self.go = Gtk.Button(css_classes=["suggested-action"])
+            self.go.connect("clicked", self.on_merge)
+            for b in (close, self.chat, web, self.go):
+                btns.append(b)
+            for w in (self.title, self.sub, scroll, self.note, btns):
+                self.panel.append(w)
+            self.append(self.panel)
+            click = Gtk.GestureClick()
+            click.connect("released", self.on_click)
+            self.add_controller(click)
+
+        def open(self, pr):
+            self.pr = pr
+            self.text.set_markup(message_markup(pr["confere"] or "(PR sem descrição)"))
+            self.say("")
+            self.fill()
+            self.set_visible(True)
+
+        def say(self, msg):
+            self.note.set_text(msg)
+            self.note.set_visible(bool(msg))
+
+        def hide(self):
+            self.set_visible(False)
+            self.pr = None
+
+        def refresh(self, prs):
+            """Acompanha a situação; o texto e o commit seguem os que ele abriu, e commit novo tira o botão."""
+            if not self.pr or self.merging:
+                return
+            now = next((p for p in prs if p["url"] == self.pr["url"]), None)
+            if now is None:
+                self.hide()
+                return
+            if now["sha"] != self.pr["sha"]:
+                self.open(now)
+                self.say("Entrou commit novo neste PR; o texto acima já é o atual.")
+                return
+            self.pr = now
+            self.fill()
+
+        def fill(self):
+            p = self.pr
+            self.panel.set_css_classes(["detail", pr_class(p)])
+            self.title.set_text(p["title"])
+            self.sub.set_text(self.win.pr_line(p) + f" · {p['head']} · commit {p['sha'][:8]}")
+            self.chat.set_visible(self.win.pr_session(p) is not None)
+            self.go.set_label("Mergeando…" if self.merging else f"Mergear em {p['base']}")
+            self.go.set_sensitive(p["situacao"] == "pronto" and not self.merging)
+
+        def on_click(self, _g, _n, x, y):
+            hit = self.pick(x, y, Gtk.PickFlags.DEFAULT)
+            while hit is not None and hit is not self:
+                if hit is self.panel:
+                    return
+                hit = hit.get_parent()
+            self.hide()
+
+        def on_chat(self, _b):
+            s = self.win.pr_session(self.pr)
+            self.hide()
+            if s:
+                _ok, msg = focus_session(s)
+                if msg:
+                    self.win.page.toast(msg)
+
+        def on_merge(self, _b):
+            pr, self.merging = self.pr, True
+            self.say("")
+            self.fill()
+
+            def work():
+                ok, msg = merge_pr(pr)
+                GLib.idle_add(done, ok, msg)
+
+            def done(ok, msg):
+                self.merging = False
+                if ok:
+                    msg += "; o chat foi avisado" if after_merge(pr) else "; o chat está fechado, ninguém foi avisado"
+                if self.pr is pr and not ok:
+                    self.say(msg)
+                    self.fill()
+                else:
+                    self.win.page.toast(msg)
+                    if self.pr is pr:
+                        self.hide()
+                self.win.refresh()
+                return False
+
+            threading.Thread(target=work, daemon=True).start()
+
+    def pr_class(p):
+        return "pr-fechado" if not p["viva"] else "pr-pronto" if p["situacao"] == "pronto" else "pr-espera"
+
     class Win(Adw.ApplicationWindow):
         def __init__(self, app):
             super().__init__(application=app, title="Claude Dash", default_width=760, default_height=520)
@@ -846,9 +1075,14 @@ def run_gui():
                 self.tabs[name] = (btn, label, dot)
             self.tabbar = tabbar
             self.main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            self.pr_detail = PrDetail(self)
+            self.prbar = PrBar(self)
             self.main.append(tabbar)
+            self.main.append(self.prbar)
             self.main.append(self.pstack)
-            view = Adw.ToolbarView(content=self.main)
+            layers = Gtk.Overlay(child=self.main)
+            layers.add_overlay(self.pr_detail)
+            view = Adw.ToolbarView(content=layers)
             view.add_top_bar(header)
             self.set_content(view)
             keys = Gtk.EventControllerKey()
@@ -865,13 +1099,15 @@ def run_gui():
             if SHOT:
                 if "--open" in sys.argv:
                     GLib.timeout_add(600, lambda: (self.open_first(), False)[1])
+                if "--open-pr" in sys.argv:
+                    GLib.timeout_add(600, lambda: (self.prbar.list.get_row_at_index(0).activate(), False)[1])
                 if "--drawer" in sys.argv:
                     GLib.timeout_add(600, lambda: (self.page.toggle_drawer(True), False)[1])
                 GLib.timeout_add(2500, self.shot)
             self.mons = []
-            for _name, cfg in ACCOUNTS:  # status muda -> atualiza na hora (pasta que não existe: o timer cobre)
-                try:
-                    mon = Gio.File.new_for_path(sess_dir(cfg)).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+            for folder in [sess_dir(cfg) for _name, cfg in ACCOUNTS] + [pr_watch.PRS_DIR]:
+                try:  # status muda -> atualiza na hora (pasta que não existe: o timer cobre)
+                    mon = Gio.File.new_for_path(folder).monitor_directory(Gio.FileMonitorFlags.NONE, None)
                     mon.connect("changed", lambda *_: self.refresh())
                     self.mons.append(mon)
                 except Exception:
@@ -880,6 +1116,17 @@ def run_gui():
         @property
         def page(self):
             return self.pages[self.current]
+
+        def pr_session(self, pr):
+            """Sessão viva que espera este PR (a da espera mais recente), ou None."""
+            rows = {s["session_id"]: s for page in self.pages.values() for s in page.rows}
+            return next((rows[e["session_id"]] for e in pr["esperas"] if e["viva"] and e["session_id"] in rows), None)
+
+        def pr_line(self, pr):
+            s = self.pr_session(pr)
+            chat = f"«{s['title'] or s['name']}»" if s else "chat fechado, ninguém acompanha" if not pr["viva"] else "chat fora da lista"
+            state = {"pronto": "pronto, "}.get(pr["situacao"], "") + pr["motivo"]
+            return f"{pr['repo']} #{pr['number']} → {pr['base']} · {state} · {chat}"
 
         def open_first(self):
             child = self.page.flow.get_child_at_index(0)
@@ -911,13 +1158,23 @@ def run_gui():
 
         def refresh(self):
             n = {}
+            prs = pr_watch.ler_registro()
+            waiting = {e["session_id"] for p in prs for e in p["esperas"] if e["viva"]}
             for name, _cfg, rows in read_accounts():
+                for s in rows:
+                    if s["status"] == "shell" and s["session_id"] in waiting:
+                        s["label"] = "Aguardando merge"
                 self.pages[name].refresh(rows)
                 for s in rows:
                     key = "parked" if s["parked"] else s["status"]
                     n[key] = n.get(key, 0) + 1
             self.update_tabs()
+            self.prbar.refresh(prs)
+            self.pr_detail.refresh(prs)
             bits = []
+            ready = sum(p["viva"] and p["situacao"] == "pronto" for p in prs)
+            if ready:
+                bits.append(f"{ready} PR{'s' if ready > 1 else ''} para mergear")
             if n.get("waiting"):
                 bits.append(f"{n['waiting']} esperando você")
             if n.get("busy"):
@@ -950,11 +1207,15 @@ def run_gui():
                 snap.restore()
             page = self.page
             paint(self.tabbar)
+            if self.prbar.get_visible():
+                paint(self.prbar)
             paint(page.stack)
             if page.dim.get_visible():
                 paint(page.dim)
             if page.split.get_show_sidebar():
                 paint(page.drawer)
+            if self.pr_detail.get_visible():
+                paint(self.pr_detail)
             node = snap.to_node()
             if node is None:
                 return True
@@ -972,6 +1233,11 @@ def run_gui():
 
         def on_key(self, _c, keyval, _code, _state):
             page = self.page
+            if self.pr_detail.get_visible():  # com o PR aberto, só o Esc vale (n, q e 1-9 agiriam por baixo)
+                if keyval == Gdk.KEY_Escape:
+                    self.pr_detail.hide()
+                    return True
+                return False
             if page.search.has_focus():
                 if keyval == Gdk.KEY_Escape:
                     page.toggle_drawer(False)

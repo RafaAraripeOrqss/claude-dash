@@ -26,10 +26,16 @@ ACCOUNTS = [
 ]
 ```
 
+**PRs esperando merge.** Uma faixa acima dos cards lista os PRs que algum chat pôs na fila com
+`pr-aguardar <url>` (ver abaixo). Roxo = pronto para mergear, cinza = falta algo (check rodando,
+rascunho), apagado = o chat foi fechado e ninguém acompanha (o ✕ tira da lista). Clique abre o detalhe,
+com a seção «Confere aqui» do PR (ou o começo da descrição) e o botão de mergear. Sem PR na fila, a
+faixa some.
+
 ```bash
 claude-dash                 # janela GTK (também no menu do GNOME: "Claude Dash", ícone Cⁿ)
 claude-dash --text          # tabela no terminal, agrupada por conta (cabeçalho "== Trabalho (2) ==")
-claude-dash --shot x.png    # renderiza a janela e sai (conferência); --account <nome> escolhe a aba, --open abre o detalhe do 1º card, --drawer o drawer
+claude-dash --shot x.png    # renderiza a janela e sai (conferência); --account <nome> escolhe a aba, --open abre o detalhe do 1º card, --drawer o drawer, --open-pr o 1º PR
 ```
 
 ## Como funciona
@@ -57,11 +63,32 @@ claude-dash --shot x.png    # renderiza a janela e sai (conferência); --account
   `sdk-cli`: auditoria `/doctor`, hooks, scripts): ela grava o próprio `sessions/<pid>.json` mas não
   tem terminal nem conversa para focar, e aparecia como um card "fantasma" sem título.
 
+## PRs: `pr-aguardar`
+
+O chat que abriu o PR decide se quer usar. Ele roda, em segundo plano:
+
+```bash
+pr-aguardar https://github.com/<dono>/<repo>/pull/<n>
+```
+
+- Enquanto a espera vive, o PR está na faixa do painel e o card do chat mostra «Aguardando merge».
+  Ela consulta o GitHub (`gh`) a cada 60 s, sem gastar token, e termina quando o PR é mergeado, no
+  painel ou no site. O fim do comando acorda o chat com «PR mergeado… Acompanhe o rollout e siga».
+- Também termina, com outro código de saída, se o PR for fechado (3), se precisar do chat (4: check
+  vermelho, conflito, branch atrás onde a regra exige branch em dia) ou após 72 h (6). Assim a faixa só
+  tem o que depende de quem mergeia.
+- O merge do painel consulta o PR de novo, recusa se entrou commit depois do que está na tela ou se
+  algo deixou de estar verde, e usa `gh pr merge --merge --match-head-commit`. Quando o GitHub responde
+  `BLOCKED` com tudo verde (ruleset que restringe quem atualiza a branch), acrescenta `--admin`.
+- O registro fica em `~/.local/state/claude-dash/prs/` (`CLAUDE_DASH_PRS` troca a pasta, para teste). O
+  painel só lê essa pasta; não consulta o GitHub até o clique em mergear.
+
 ## Requisitos
 
 - GNOME em Wayland (testado no GNOME 50 / Ubuntu) e o terminal **Ptyxis**, uma sessão por janela.
 - Python 3 com `python3-gi`, GTK 4 e libadwaita (`apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1`).
 - Claude Code 2.1.x ou mais novo (é ele que grava `sessions/` na pasta de config).
+- Para a faixa de PRs: `gh` autenticado.
 - Extensão GNOME *Activate Window By Title* (o `install.sh` instala pelo próprio Shell).
 
 ## Instalação
@@ -71,7 +98,7 @@ git clone https://github.com/RafaAraripeOrqss/claude-dash.git ~/Scripts/claude_d
 ~/Scripts/claude_dash/install.sh
 ```
 
-O script cria `~/.local/bin/claude-dash`, o ícone e a entrada "Claude Dash" no menu, e instala/ativa a
+O script cria `~/.local/bin/claude-dash` e `~/.local/bin/pr-aguardar`, o ícone e a entrada "Claude Dash" no menu, e instala/ativa a
 extensão sem precisar de logout. Rode de novo para atualizar depois de um `git pull`.
 
 ## Verificação
