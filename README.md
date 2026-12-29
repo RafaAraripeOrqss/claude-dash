@@ -26,18 +26,17 @@ ACCOUNTS = [
 ]
 ```
 
-**PRs esperando merge.** A área «Para mergear», à direita das sessões, lista os PRs que algum chat pôs
-na fila com `pr-aguardar <url>` (ver abaixo), agrupados pelo chat que pediu. O visto na cor de destaque
-diz que está pronto; reticências, que falta algo (check rodando, rascunho); apagado, que o chat foi
-fechado e ninguém acompanha (o ✕ tira da lista). Clique abre o detalhe, com a seção «Confere aqui» do PR
-(ou o começo da descrição) e o botão de mergear. Em janela estreita a área vai para cima das sessões;
-o sininho no topo (ou `p`) abre e fecha, e o painel lembra a escolha. Fechada, uma bolinha vermelha no
-sininho avisa que há PR esperando.
+**PRs esperando merge.** O sininho no topo (ou `p`) abre a gaveta «Para mergear», irmã da de encerradas
+(clique fora ou Esc fecha), com os PRs que algum chat pôs na fila com `pr-aguardar <url>` (ver abaixo),
+agrupados pelo chat que pediu. Com a gaveta fechada, uma bolinha vermelha no sininho avisa que há PR
+esperando. O visto na cor de destaque diz que está pronto; reticências, que falta algo (check rodando,
+rascunho); apagado, que o chat foi fechado e ninguém acompanha (o ✕ tira da lista). Clique abre o
+detalhe, com a seção «Confere aqui» do PR (ou o começo da descrição) e o botão de mergear.
 
 ```bash
 claude-dash                 # janela GTK (também no menu do GNOME: "Claude Dash", ícone Cⁿ)
 claude-dash --text          # tabela no terminal, agrupada por conta (cabeçalho "== Trabalho (2) ==")
-claude-dash --shot x.png    # renderiza a janela e sai (conferência); --account <nome> escolhe a aba, --open abre o detalhe do 1º card, --drawer o drawer, --open-pr o 1º PR, --size LxA o tamanho
+claude-dash --shot x.png    # renderiza a janela e sai (conferência); --account <nome> escolhe a aba, --open abre o detalhe do 1º card, --drawer o drawer, --prs a gaveta de PRs, --open-pr o 1º PR, --size LxA o tamanho
 ```
 
 ## Como funciona

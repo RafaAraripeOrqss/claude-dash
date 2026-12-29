@@ -26,7 +26,7 @@ foca a janela (o Ptyxis não deixa escolher a aba de fora).
     python3 claude_dash.py --text       # imprime a tabela (agrupada por conta) e sai
     python3 claude_dash.py --shot x.png # renderiza a janela em PNG e sai (--account <nome> escolhe a aba)
 
-PRs esperando merge: a área «Para mergear», à direita das sessões, lista os PRs que algum chat registrou com `pr-aguardar`
+PRs esperando merge: a gaveta «Para mergear» (sininho) lista os PRs que algum chat registrou com `pr-aguardar`
 (pr_watch.py). O painel só lê o registro local; quem consulta o GitHub é a espera de cada chat. O merge
 sai do detalhe do PR, com uma consulta nova antes, e a espera do chat o acorda.
 
@@ -110,8 +110,6 @@ TAIL_CHUNK = 1024 * 1024  # bloco lido do fim do transcript, recuando até achar
 SCAN_CAP = 64 * 1024 * 1024  # teto da primeira leitura de um transcript (depois só lê o que entrou)
 EXCERPT_CHARS = 260       # tamanho do trecho da última mensagem
 
-MERGE_WIDTH = 380  # largura da área «Para mergear»
-UI_FILE = os.path.join(os.path.dirname(pr_watch.PRS_DIR), "ui.json")  # o que o painel lembra entre aberturas
 SHOT = None  # --shot <png>: salva a janela e sai
 SHOT_SIZE = None  # --size LxA: tamanho da captura
 DBUS_DEST = "org.gnome.Shell"
@@ -451,24 +449,6 @@ def _print_rows(rows):
 
 
 # ----------------------------------------------------------------------------- PRs
-def merge_area_open():
-    """A área «Para mergear» estava aberta na última vez? Sem registro, aberta."""
-    try:
-        with open(UI_FILE) as f:
-            return bool(json.load(f).get("merge_open", True))
-    except (OSError, ValueError, AttributeError):
-        return True
-
-
-def save_merge_area_open(is_open):
-    try:
-        os.makedirs(os.path.dirname(UI_FILE), exist_ok=True)
-        with open(UI_FILE, "w") as f:
-            json.dump({"merge_open": is_open}, f)
-    except OSError:
-        pass  # só perde a lembrança
-
-
 def merge_pr(pr):
     """Mergeia o PR se ele segue pronto e no commit mostrado na tela. Devolve (ok, mensagem)."""
     env = {**os.environ, "PATH": CLAUDE_PATH}
@@ -600,15 +580,14 @@ list.closed row.closed-row { border-radius: 12px; padding: 12px 14px; margin: 5p
 list.closed row.closed-row:hover { background: alpha(@window_fg_color, 0.13); }
 .area-title { font-weight: 800; font-size: 1.12em; }
 .area-count { color: alpha(@window_fg_color, 0.55); font-size: 1.0em; }
-.merge-area { background: @sidebar_bg_color; }
-.merge-area label.chat { color: alpha(@window_fg_color, 0.65); font-size: 0.9em; }
-.merge-area list.boxed-list row { padding: 12px 10px 12px 14px; }
-.merge-area label.pr-title { font-weight: 600; }
-.merge-area label.pr-repo { color: alpha(@window_fg_color, 0.6); font-size: 0.9em; }
+.drawer.merge-area label.chat { color: alpha(@window_fg_color, 0.65); font-size: 0.9em; }
+.drawer.merge-area list.boxed-list row { padding: 12px 10px 12px 14px; }
+.drawer.merge-area label.pr-title { font-weight: 600; }
+.drawer.merge-area label.pr-repo { color: alpha(@window_fg_color, 0.6); font-size: 0.9em; }
 .bell-dot { min-width: 8px; min-height: 8px; border-radius: 99px; background: @error_color; }
 .pr-state { font-size: 0.9em; color: alpha(@window_fg_color, 0.6); }
 .pr-state.ready { color: @accent_color; font-weight: 600; }
-.merge-area row.gone label, .merge-area row.gone .pr-state.ready { color: alpha(@window_fg_color, 0.5); }
+.drawer.merge-area row.gone label, .drawer.merge-area row.gone .pr-state.ready { color: alpha(@window_fg_color, 0.5); }
 .pr-sheet { border-radius: 16px; background: @dialog_bg_color; color: @dialog_fg_color;
             box-shadow: 0 12px 44px alpha(black, 0.5), 0 0 0 1px alpha(@window_fg_color, 0.09); }
 .pr-sheet label.title { font-weight: 800; font-size: 1.3em; }
@@ -782,6 +761,7 @@ def run_gui():
             self.split = Adw.OverlaySplitView(content=self.overlay, sidebar=self.drawer, collapsed=True,
                                               show_sidebar=False, sidebar_position=Gtk.PackType.END,
                                               max_sidebar_width=600, min_sidebar_width=480)
+            self.split.connect("notify::show-sidebar", lambda *_: win.sync_drawer_btn(self))  # clique fora também fecha
             self.toasts = Adw.ToastOverlay(child=self.split, hexpand=True, vexpand=True)
             self.append(self.toasts)
 
@@ -866,6 +846,7 @@ def run_gui():
 
         def toggle_drawer(self, show):
             if show:
+                self.win.toggle_merge(False)
                 self.load_closed()
             self.split.set_show_sidebar(show)
             self.win.sync_drawer_btn(self)
@@ -919,21 +900,23 @@ def run_gui():
         return box
 
     class MergeArea(Gtk.Box):
-        """Área «Para mergear», separada das sessões; o sininho do topo abre e fecha."""
+        """Gaveta «Para mergear», irmã da de encerradas: o sininho do topo abre, clique fora ou Esc fecha."""
 
         def __init__(self, win):
-            super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["merge-area"])
+            super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["drawer", "merge-area"], width_request=520)
             self.win = win
             self.shown = None
-            head = Gtk.Box(spacing=8, margin_top=14, margin_bottom=6, margin_start=16, margin_end=16)
-            head.append(Gtk.Label(label="Para mergear", xalign=0, css_classes=["area-title"]))
-            self.count = Gtk.Label(xalign=0, css_classes=["area-count"])
+            head = Gtk.Box(spacing=8, margin_top=10, margin_bottom=6, margin_start=12, margin_end=8)
+            head.append(Gtk.Label(label="Para mergear", xalign=0, css_classes=["title"]))
+            self.count = Gtk.Label(xalign=0, css_classes=["area-count"], hexpand=True)
             head.append(self.count)
+            close = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat", "circular"])
+            close.connect("clicked", lambda _b: win.toggle_merge(False))
+            head.append(close)
             self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=6, margin_bottom=16,
-                                  margin_start=16, margin_end=16)
+                                  margin_start=12, margin_end=12)
             self.append(head)
-            self.scroll = Gtk.ScrolledWindow(child=self.groups, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
-            self.append(self.scroll)
+            self.append(Gtk.ScrolledWindow(child=self.groups, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True))
 
         def refresh(self, prs):
             groups = {}
@@ -1146,13 +1129,13 @@ def run_gui():
             self.drawer_btn = Gtk.ToggleButton(icon_name="document-open-recent-symbolic",
                                                tooltip_text="Sessões encerradas da conta (retomar)")
             self.drawer_btn.connect("toggled", self.on_drawer_btn)
-            # sininho: abre e fecha a área dos PRs; a bolinha diz que há PR esperando e a área está fechada
+            # sininho: abre e fecha a gaveta dos PRs; a bolinha diz que há PR esperando e ela está fechada
             self.bell_dot = Gtk.Box(css_classes=["bell-dot"], halign=Gtk.Align.END, valign=Gtk.Align.START,
                                     visible=False)
             bell = Gtk.Overlay(child=Gtk.Image(icon_name="preferences-system-notifications-symbolic"))
             bell.add_overlay(self.bell_dot)
-            self.merge_btn = Gtk.ToggleButton(child=bell, active=merge_area_open(), css_classes=["image-button"])
-            self.merge_btn.connect("toggled", self.on_merge_btn)
+            self.merge_btn = Gtk.ToggleButton(child=bell, css_classes=["image-button"])
+            self.merge_btn.connect("toggled", lambda b: self.toggle_merge(b.get_active()))
             header.pack_end(self.merge_btn)
             header.pack_end(self.drawer_btn)
             self.set_icon_name("dev.araripe.ClaudeDash")
@@ -1181,33 +1164,21 @@ def run_gui():
                 btn.connect("toggled", self.on_tab, name)
                 tabbar.append(btn)
                 self.tabs[name] = (btn, label, dot)
-            # duas áreas: sessões (com as abas de conta, que só valem para elas) e, à direita, a fila de merge
             head = Gtk.Box(spacing=14, margin_top=8, margin_start=14, margin_end=14)
             head.append(Gtk.Label(label="Sessões", css_classes=["area-title"]))
             head.append(tabbar)
-            sessions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, vexpand=True)
-            sessions.append(head)
-            sessions.append(self.pstack)
             self.pr_detail = PrDetail(self)
             self.merge = MergeArea(self)
-            self.merge.set_size_request(MERGE_WIDTH, -1)
-            self.divider = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
-            self.side = Gtk.Box()
-            self.side.append(self.divider)
-            self.side.append(self.merge)
-            self.reveal = Gtk.Revealer(child=self.side, reveal_child=self.merge_btn.get_active(),
-                                       transition_type=Gtk.RevealerTransitionType.SLIDE_LEFT, transition_duration=180)
-            self.main = Gtk.Box()
-            self.main.append(sessions)
-            self.main.append(self.reveal)
+            # mesma gaveta das encerradas, mas uma só para todas as contas
+            self.merge_split = Adw.OverlaySplitView(content=self.pstack, sidebar=self.merge, collapsed=True,
+                                                    show_sidebar=False, sidebar_position=Gtk.PackType.END,
+                                                    max_sidebar_width=600, min_sidebar_width=480, vexpand=True)
+            self.merge_split.connect("notify::show-sidebar", lambda *_: self.sync_merge_btn())
+            self.main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            self.main.append(head)
+            self.main.append(self.merge_split)
             layers = Gtk.Overlay(child=self.main)
             layers.add_overlay(self.pr_detail)
-            # janela estreita: a fila vai para cima das sessões, com a divisória na horizontal
-            self.set_size_request(480, 360)
-            narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 980px"))
-            narrow.connect("apply", lambda _b: self.stack_areas(True))
-            narrow.connect("unapply", lambda _b: self.stack_areas(False))
-            self.add_breakpoint(narrow)
             view = Adw.ToolbarView(content=layers, css_classes=["background"])  # fundo próprio, para o --shot
             view.add_top_bar(header)
             self.set_content(view)
@@ -1225,6 +1196,8 @@ def run_gui():
             if SHOT:
                 if "--open" in sys.argv:
                     GLib.timeout_add(600, lambda: (self.open_first(), False)[1])
+                if "--prs" in sys.argv:
+                    GLib.timeout_add(600, lambda: (self.toggle_merge(True), False)[1])
                 if "--open-pr" in sys.argv:
                     GLib.timeout_add(600, lambda: (self.merge.first().activate(), False)[1])
                 if "--drawer" in sys.argv:
@@ -1243,28 +1216,16 @@ def run_gui():
         def page(self):
             return self.pages[self.current]
 
-        def stack_areas(self, stacked):
-            across = Gtk.Orientation.VERTICAL if stacked else Gtk.Orientation.HORIZONTAL
-            sessions = self.pstack.get_parent()
-            self.main.reorder_child_after(sessions, self.reveal if stacked else None)
-            self.side.reorder_child_after(self.divider, self.merge if stacked else None)
-            self.main.set_orientation(across)
-            self.side.set_orientation(across)
-            self.reveal.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN if stacked
-                                            else Gtk.RevealerTransitionType.SLIDE_LEFT)
-            self.divider.set_orientation(Gtk.Orientation.HORIZONTAL if stacked else Gtk.Orientation.VERTICAL)
-            self.merge.set_size_request(-1 if stacked else MERGE_WIDTH, -1)
-            self.merge.scroll.set_vexpand(not stacked)
-            self.merge.scroll.set_propagate_natural_height(stacked)
-            self.merge.scroll.set_max_content_height(230 if stacked else -1)
-
-        def on_merge_btn(self, btn):
-            self.reveal.set_reveal_child(btn.get_active())
-            save_merge_area_open(btn.get_active())
-            self.sync_merge_btn()
+        def toggle_merge(self, show):
+            if show == self.merge_split.get_show_sidebar():
+                return
+            if show:
+                self.page.toggle_drawer(False)  # uma gaveta por vez
+            self.merge_split.set_show_sidebar(show)
 
         def sync_merge_btn(self):
-            is_open, n = self.merge_btn.get_active(), len(self.prs)
+            is_open, n = self.merge_split.get_show_sidebar(), len(self.prs)
+            self.merge_btn.set_active(is_open)  # clique fora fecha a gaveta sem passar pelo botão
             self.bell_dot.set_visible(n > 0 and not is_open)
             self.merge_btn.set_tooltip_text("Esconder os PRs (p)" if is_open else
                                             f"{n} PR{'s' if n > 1 else ''} para mergear (p)" if n else
@@ -1384,6 +1345,9 @@ def run_gui():
             if keyval == Gdk.KEY_e:
                 page.toggle_drawer(not page.split.get_show_sidebar())
                 return True
+            if keyval == Gdk.KEY_Escape and self.merge_split.get_show_sidebar():
+                self.toggle_merge(False)
+                return True
             if keyval == Gdk.KEY_Escape and page.split.get_show_sidebar():
                 page.toggle_drawer(False)
                 return True
@@ -1399,7 +1363,7 @@ def run_gui():
                 self.on_new(None)
                 return True
             if keyval == Gdk.KEY_p:
-                self.merge_btn.set_active(not self.merge_btn.get_active())
+                self.toggle_merge(not self.merge_split.get_show_sidebar())
                 return True
             if keyval == Gdk.KEY_Escape and page.dim.get_visible():
                 page.hide_detail()
