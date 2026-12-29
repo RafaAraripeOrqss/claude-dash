@@ -31,7 +31,8 @@ na fila com `pr-aguardar <url>` (ver abaixo), agrupados pelo chat que pediu. O v
 diz que está pronto; reticências, que falta algo (check rodando, rascunho); apagado, que o chat foi
 fechado e ninguém acompanha (o ✕ tira da lista). Clique abre o detalhe, com a seção «Confere aqui» do PR
 (ou o começo da descrição) e o botão de mergear. Em janela estreita a área vai para cima das sessões;
-sem PR na fila, some.
+sem PR na fila, some. O botão no canto direito do topo (ou `p`) abre e fecha a área, e o painel lembra a
+escolha; fechada, o botão mostra quantos PRs esperam.
 
 ```bash
 claude-dash                 # janela GTK (também no menu do GNOME: "Claude Dash", ícone Cⁿ)
