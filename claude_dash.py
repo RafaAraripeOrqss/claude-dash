@@ -605,8 +605,7 @@ list.closed row.closed-row:hover { background: alpha(@window_fg_color, 0.13); }
 .merge-area list.boxed-list row { padding: 12px 10px 12px 14px; }
 .merge-area label.pr-title { font-weight: 600; }
 .merge-area label.pr-repo { color: alpha(@window_fg_color, 0.6); font-size: 0.9em; }
-.merge-count { font-weight: 700; }
-.merge-count.ready { color: @accent_color; }
+.bell-dot { min-width: 8px; min-height: 8px; border-radius: 99px; background: @error_color; }
 .pr-state { font-size: 0.9em; color: alpha(@window_fg_color, 0.6); }
 .pr-state.ready { color: @accent_color; font-weight: 600; }
 .merge-area row.gone label, .merge-area row.gone .pr-state.ready { color: alpha(@window_fg_color, 0.5); }
@@ -920,7 +919,7 @@ def run_gui():
         return box
 
     class MergeArea(Gtk.Box):
-        """Área «Para mergear», separada das sessões; some quando nenhum chat está esperando PR."""
+        """Área «Para mergear», separada das sessões; o sininho do topo abre e fecha."""
 
         def __init__(self, win):
             super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["merge-area"])
@@ -945,9 +944,11 @@ def run_gui():
             if key == self.shown:
                 return
             self.shown = key
-            self.count.set_text(str(len(prs)))
+            self.count.set_text(str(len(prs)) if prs else "")
             while (old := self.groups.get_first_child()) is not None:
                 self.groups.remove(old)
+            if not prs:
+                self.groups.append(Gtk.Label(label="Nenhum PR esperando você.", xalign=0, css_classes=["chat"]))
             for chat, ps in groups.items():
                 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
                 box.append(Gtk.Label(label=chat, xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["chat"],
@@ -1145,12 +1146,12 @@ def run_gui():
             self.drawer_btn = Gtk.ToggleButton(icon_name="document-open-recent-symbolic",
                                                tooltip_text="Sessões encerradas da conta (retomar)")
             self.drawer_btn.connect("toggled", self.on_drawer_btn)
-            # abre e fecha a área dos PRs; fechada, o número ao lado do ícone diz quantos esperam
-            self.merge_count = Gtk.Label(css_classes=["merge-count"])
-            inner = Gtk.Box(spacing=6)
-            inner.append(Gtk.Image(icon_name="sidebar-show-right-symbolic"))
-            inner.append(self.merge_count)
-            self.merge_btn = Gtk.ToggleButton(child=inner, active=merge_area_open(), visible=False)
+            # sininho: abre e fecha a área dos PRs; a bolinha diz que há PR esperando e a área está fechada
+            self.bell_dot = Gtk.Box(css_classes=["bell-dot"], halign=Gtk.Align.END, valign=Gtk.Align.START,
+                                    visible=False)
+            bell = Gtk.Overlay(child=Gtk.Image(icon_name="preferences-system-notifications-symbolic"))
+            bell.add_overlay(self.bell_dot)
+            self.merge_btn = Gtk.ToggleButton(child=bell, active=merge_area_open(), css_classes=["image-button"])
             self.merge_btn.connect("toggled", self.on_merge_btn)
             header.pack_end(self.merge_btn)
             header.pack_end(self.drawer_btn)
@@ -1194,7 +1195,7 @@ def run_gui():
             self.side = Gtk.Box()
             self.side.append(self.divider)
             self.side.append(self.merge)
-            self.reveal = Gtk.Revealer(child=self.side, reveal_child=self.merge_btn.get_active(), visible=False,
+            self.reveal = Gtk.Revealer(child=self.side, reveal_child=self.merge_btn.get_active(),
                                        transition_type=Gtk.RevealerTransitionType.SLIDE_LEFT, transition_duration=180)
             self.main = Gtk.Box()
             self.main.append(sessions)
@@ -1264,13 +1265,10 @@ def run_gui():
 
         def sync_merge_btn(self):
             is_open, n = self.merge_btn.get_active(), len(self.prs)
-            ready = any(p["viva"] and p["situacao"] == "pronto" for p in self.prs)
-            self.reveal.set_visible(n > 0)
-            self.merge_btn.set_visible(n > 0)
-            self.merge_btn.set_tooltip_text("Esconder os PRs (p)" if is_open else "Mostrar os PRs para mergear (p)")
-            self.merge_count.set_text(str(n))
-            self.merge_count.set_visible(not is_open)
-            self.merge_count.set_css_classes(["merge-count"] + (["ready"] if ready else []))
+            self.bell_dot.set_visible(n > 0 and not is_open)
+            self.merge_btn.set_tooltip_text("Esconder os PRs (p)" if is_open else
+                                            f"{n} PR{'s' if n > 1 else ''} para mergear (p)" if n else
+                                            "Nenhum PR para mergear (p)")
 
         def pr_session(self, pr):
             """Sessão viva que espera este PR (a da espera mais recente), ou None."""
@@ -1400,7 +1398,7 @@ def run_gui():
             if keyval == Gdk.KEY_n:
                 self.on_new(None)
                 return True
-            if keyval == Gdk.KEY_p and self.merge_btn.get_visible():
+            if keyval == Gdk.KEY_p:
                 self.merge_btn.set_active(not self.merge_btn.get_active())
                 return True
             if keyval == Gdk.KEY_Escape and page.dim.get_visible():
