@@ -568,7 +568,7 @@ flowboxchild.sess:backdrop, flowboxchild.sess:backdrop label { color: @window_fg
 flowboxchild.st-idle    { border-left-color: @success_color; background: alpha(@success_color, 0.13); }
 flowboxchild.st-busy    { border-left-color: @warning_color; background: alpha(@warning_color, 0.16); }
 flowboxchild.st-waiting { border-left-color: @error_color;   background: alpha(@error_color,   0.22); }
-flowboxchild.st-shell   { border-left-color: @blue_2; background: alpha(@blue_2, 0.26); }
+flowboxchild.st-shell   { border-left-color: @blue_2; background: alpha(@blue_2, 0.13); }
 flowboxchild.sess label.title { font-weight: 700; font-size: 1.08em; }
 flowboxchild.sess button.expand { min-width: 22px; min-height: 22px; padding: 2px; opacity: 0.7; margin-top: -4px; margin-right: -6px; }
 flowboxchild.sess button.expand:hover { opacity: 1; }
