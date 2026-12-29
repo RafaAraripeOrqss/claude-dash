@@ -16,7 +16,8 @@ Código de saída (a última linha diz o que fazer):
     6  passou do teto (`--teto`, 72 h) e o PR segue aberto
     1  o GitHub não respondeu na primeira consulta (URL errada, sem acesso)
 
-Registro: um JSON por PR e sessão em ~/.local/state/claude-dash/prs/, com a última situação lida. Sai
+Registro: um JSON por PR e sessão em ~/.local/state/claude-dash/prs/, com a conta do chat (CLAUDE_CONFIG_DIR)
+e a última situação lida. Sai
 quando a espera termina; se o chat fecha no meio, fica, e o painel o mostra como «chat fechado».
 """
 import argparse
@@ -30,6 +31,7 @@ import time
 from urllib.parse import quote
 
 PRS_DIR = os.environ.get("CLAUDE_DASH_PRS") or os.path.expanduser("~/.local/state/claude-dash/prs")
+CFG = os.path.realpath(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))  # conta do chat
 URL_RE = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)")
 FIELDS = ("number,title,state,isDraft,baseRefName,headRefName,headRefOid,mergeable,mergeStateStatus,"
           "mergedAt,mergeCommit,statusCheckRollup,body")
@@ -157,8 +159,8 @@ def esperando(entry):
 
 
 def ler_registro():
-    """PRs registrados, um por URL: [{..., "esperas": [registro de cada sessão]}]; prontos primeiro."""
-    by_url = {}
+    """PRs registrados, um por conta e URL: [{..., "esperas": [registro de cada sessão]}]; prontos primeiro."""
+    by_pr = {}
     try:
         names = sorted(os.listdir(PRS_DIR))
     except OSError:
@@ -171,11 +173,11 @@ def ler_registro():
             with open(path) as f:
                 e = json.load(f)
             e["path"], e["viva"] = path, esperando(e)
-            by_url.setdefault(e["url"], []).append(e)
+            by_pr.setdefault((e.setdefault("cfg", CFG), e["url"]), []).append(e)
         except (OSError, ValueError, KeyError):
             continue
     out = []
-    for esperas in by_url.values():
+    for esperas in by_pr.values():
         esperas.sort(key=lambda e: (e["viva"], e.get("visto", 0)), reverse=True)
         out.append({**esperas[0], "esperas": esperas})
     out.sort(key=lambda p: (not p["viva"], p["situacao"] != "pronto", p.get("desde", 0)))
@@ -207,7 +209,7 @@ def aguardar(url, intervalo, teto):
         pass
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGUSR1})
     desde = time.time()
-    me = {"session_id": session, "pid": os.getpid(), "pid_start": proc_start(os.getpid()), "desde": desde}
+    me = {"session_id": session, "cfg": CFG, "pid": os.getpid(), "pid_start": proc_start(os.getpid()), "desde": desde}
     first = True
     while True:
         novo = time.time() - desde < SEM_CHECK_SECS

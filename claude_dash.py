@@ -9,7 +9,7 @@ Contas: o painel junta as contas do Claude Code listadas em ACCOUNTS (nome, past
 Hoje: Trabalho = ~/.claude (comando `claude`) e Pessoal = ~/.claude-pessoal (`claude-p`, que roda
 com CLAUDE_CONFIG_DIR=~/.claude-pessoal). Cada conta tem a sua aba; o rótulo mostra quantas
 sessões vivas ela tem e um ponto vermelho aparece quando a aba que você NÃO está olhando tem
-sessão esperando por você. O drawer de encerradas é por aba. Pasta ausente ou sem sessions/ =
+sessão ou PR esperando por você. O drawer de encerradas e a gaveta de PRs são por aba. Pasta ausente ou sem sessions/ =
 conta vazia, sem erro.
 
 Fonte de dados (por conta, dentro da pasta de config dela): <pasta>/sessions/<pid>.json (o próprio
@@ -471,9 +471,11 @@ def merge_pr(pr):
 
 
 def after_merge(pr):
-    """Acorda as esperas vivas e tira do registro as que morreram com o chat. Devolve se algum chat foi avisado."""
+    """Acorda as esperas vivas do PR, em qualquer conta, e tira do registro as que morreram com o chat.
+
+    Devolve se algum chat foi avisado."""
     alive = False
-    for e in pr["esperas"]:
+    for e in [e for p in pr_watch.ler_registro() if p["url"] == pr["url"] for e in p["esperas"]]:
         if pr_watch.esperando(e):
             pr_watch.cutucar(e)
             alive = True
@@ -762,7 +764,13 @@ def run_gui():
                                               show_sidebar=False, sidebar_position=Gtk.PackType.END,
                                               max_sidebar_width=600, min_sidebar_width=480)
             self.split.connect("notify::show-sidebar", lambda *_: win.sync_drawer_btn(self))  # clique fora também fecha
-            self.toasts = Adw.ToastOverlay(child=self.split, hexpand=True, vexpand=True)
+            # gaveta dos PRs da conta, irmã da de encerradas
+            self.merge = MergeArea(self)
+            self.merge_split = Adw.OverlaySplitView(content=self.split, sidebar=self.merge, collapsed=True,
+                                                    show_sidebar=False, sidebar_position=Gtk.PackType.END,
+                                                    max_sidebar_width=600, min_sidebar_width=480)
+            self.merge_split.connect("notify::show-sidebar", lambda *_: win.sync_merge_btn())
+            self.toasts = Adw.ToastOverlay(child=self.merge_split, hexpand=True, vexpand=True)
             self.append(self.toasts)
 
         def toast(self, title):
@@ -844,9 +852,14 @@ def run_gui():
             if card:
                 self.on_card(self.flow, card)
 
+        def toggle_merge(self, show):
+            if show:
+                self.toggle_drawer(False)
+            self.merge_split.set_show_sidebar(show)
+
         def toggle_drawer(self, show):
             if show:
-                self.win.toggle_merge(False)
+                self.toggle_merge(False)  # uma gaveta por vez
                 self.load_closed()
             self.split.set_show_sidebar(show)
             self.win.sync_drawer_btn(self)
@@ -900,18 +913,18 @@ def run_gui():
         return box
 
     class MergeArea(Gtk.Box):
-        """Gaveta «Para mergear», irmã da de encerradas: o sininho do topo abre, clique fora ou Esc fecha."""
+        """Gaveta «Para mergear» de uma conta, irmã da de encerradas: o sininho do topo abre, clique fora ou Esc fecha."""
 
-        def __init__(self, win):
+        def __init__(self, page):
             super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["drawer", "merge-area"], width_request=520)
-            self.win = win
+            self.win, self.prs = page.win, []
             self.shown = None
             head = Gtk.Box(spacing=8, margin_top=10, margin_bottom=6, margin_start=12, margin_end=8)
-            head.append(Gtk.Label(label="Para mergear", xalign=0, css_classes=["title"]))
+            head.append(Gtk.Label(label=f"Para mergear · {page.account}", xalign=0, css_classes=["title"]))
             self.count = Gtk.Label(xalign=0, css_classes=["area-count"], hexpand=True)
             head.append(self.count)
             close = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat", "circular"])
-            close.connect("clicked", lambda _b: win.toggle_merge(False))
+            close.connect("clicked", lambda _b: page.toggle_merge(False))
             head.append(close)
             self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=6, margin_bottom=16,
                                   margin_start=12, margin_end=12)
@@ -919,6 +932,7 @@ def run_gui():
             self.append(Gtk.ScrolledWindow(child=self.groups, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True))
 
         def refresh(self, prs):
+            self.prs = prs
             groups = {}
             for p in prs:
                 groups.setdefault(self.win.pr_chat(p), []).append(p)
@@ -1054,7 +1068,7 @@ def run_gui():
             """Acompanha a situação; o texto e o commit seguem os que ele abriu, e commit novo tira o botão."""
             if not self.pr or self.merging:
                 return
-            now = next((p for p in prs if p["url"] == self.pr["url"]), None)
+            now = next((p for p in prs if (p["cfg"], p["url"]) == (self.pr["cfg"], self.pr["url"])), None)
             if now is None:
                 self.hide()
                 return
@@ -1135,7 +1149,7 @@ def run_gui():
             bell = Gtk.Overlay(child=Gtk.Image(icon_name="preferences-system-notifications-symbolic"))
             bell.add_overlay(self.bell_dot)
             self.merge_btn = Gtk.ToggleButton(child=bell, css_classes=["image-button"])
-            self.merge_btn.connect("toggled", lambda b: self.toggle_merge(b.get_active()))
+            self.merge_btn.connect("toggled", self.on_merge_btn)
             header.pack_end(self.merge_btn)
             header.pack_end(self.drawer_btn)
             self.set_icon_name("dev.araripe.ClaudeDash")
@@ -1149,8 +1163,7 @@ def run_gui():
                 self.pages[name] = page
                 self.pstack.add_named(page, name)
                 label = Gtk.Label(label=name)
-                dot = Gtk.Label(label="●", css_classes=["tab-dot"], visible=False,
-                                tooltip_text="Sessão esperando você nesta conta")
+                dot = Gtk.Label(label="●", css_classes=["tab-dot"], visible=False)
                 btn = Gtk.ToggleButton()
                 inner = Gtk.Box(spacing=6)
                 inner.append(label)
@@ -1168,15 +1181,9 @@ def run_gui():
             head.append(Gtk.Label(label="Sessões", css_classes=["area-title"]))
             head.append(tabbar)
             self.pr_detail = PrDetail(self)
-            self.merge = MergeArea(self)
-            # mesma gaveta das encerradas, mas uma só para todas as contas
-            self.merge_split = Adw.OverlaySplitView(content=self.pstack, sidebar=self.merge, collapsed=True,
-                                                    show_sidebar=False, sidebar_position=Gtk.PackType.END,
-                                                    max_sidebar_width=600, min_sidebar_width=480, vexpand=True)
-            self.merge_split.connect("notify::show-sidebar", lambda *_: self.sync_merge_btn())
             self.main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             self.main.append(head)
-            self.main.append(self.merge_split)
+            self.main.append(self.pstack)
             layers = Gtk.Overlay(child=self.main)
             layers.add_overlay(self.pr_detail)
             view = Adw.ToolbarView(content=layers, css_classes=["background"])  # fundo próprio, para o --shot
@@ -1197,9 +1204,9 @@ def run_gui():
                 if "--open" in sys.argv:
                     GLib.timeout_add(600, lambda: (self.open_first(), False)[1])
                 if "--prs" in sys.argv:
-                    GLib.timeout_add(600, lambda: (self.toggle_merge(True), False)[1])
+                    GLib.timeout_add(600, lambda: (self.page.toggle_merge(True), False)[1])
                 if "--open-pr" in sys.argv:
-                    GLib.timeout_add(600, lambda: (self.merge.first().activate(), False)[1])
+                    GLib.timeout_add(600, lambda: (self.page.merge.first().activate(), False)[1])
                 if "--drawer" in sys.argv:
                     GLib.timeout_add(600, lambda: (self.page.toggle_drawer(True), False)[1])
                 GLib.timeout_add(2500, self.shot)
@@ -1216,15 +1223,13 @@ def run_gui():
         def page(self):
             return self.pages[self.current]
 
-        def toggle_merge(self, show):
-            if show == self.merge_split.get_show_sidebar():
-                return
-            if show:
-                self.page.toggle_drawer(False)  # uma gaveta por vez
-            self.merge_split.set_show_sidebar(show)
+        def on_merge_btn(self, btn):
+            if btn.get_active() != self.page.merge_split.get_show_sidebar():
+                self.page.toggle_merge(btn.get_active())
 
         def sync_merge_btn(self):
-            is_open, n = self.merge_split.get_show_sidebar(), len(self.prs)
+            """Sininho da conta da aba aberta: bolinha se há PR e a gaveta está fechada."""
+            is_open, n = self.page.merge_split.get_show_sidebar(), len(self.page.merge.prs)
             self.merge_btn.set_active(is_open)  # clique fora fecha a gaveta sem passar pelo botão
             self.bell_dot.set_visible(n > 0 and not is_open)
             self.merge_btn.set_tooltip_text("Esconder os PRs (p)" if is_open else
@@ -1253,6 +1258,7 @@ def run_gui():
             self.current = name
             self.pstack.set_visible_child_name(name)
             self.sync_drawer_btn(self.page)
+            self.sync_merge_btn()
             self.update_tabs()
 
         def on_drawer_btn(self, btn):
@@ -1264,11 +1270,13 @@ def run_gui():
                 self.drawer_btn.set_active(page.split.get_show_sidebar())
 
         def update_tabs(self):
-            """Rótulo com a contagem; ponto vermelho na aba que não está aberta e tem sessão esperando."""
+            """Rótulo com a contagem; ponto vermelho na aba que não está aberta e tem sessão ou PR esperando."""
             for name, page in self.pages.items():
                 _btn, label, dot = self.tabs[name]
                 label.set_text(f"{name} ({len(page.rows)})")
-                dot.set_visible(name != self.current and any(s["status"] == "waiting" for s in page.rows))
+                asking, prs = any(s["status"] == "waiting" for s in page.rows), bool(page.merge.prs)
+                dot.set_visible(name != self.current and (asking or prs))
+                dot.set_tooltip_text(" e ".join(["Sessão esperando você"] * asking + ["PR para mergear"] * prs))
 
         def refresh(self):
             n = {}
@@ -1282,9 +1290,11 @@ def run_gui():
                 for s in rows:
                     key = "parked" if s["parked"] else s["status"]
                     n[key] = n.get(key, 0) + 1
+            known = {os.path.realpath(cfg) for _name, cfg in ACCOUNTS}
+            for i, page in enumerate(self.pages.values()):  # conta fora da lista cai na primeira aba, para não sumir
+                mine = os.path.realpath(page.cfg)
+                page.merge.refresh([p for p in prs if p["cfg"] == mine or (i == 0 and p["cfg"] not in known)])
             self.update_tabs()
-            self.prs = prs
-            self.merge.refresh(prs)
             self.sync_merge_btn()
             self.pr_detail.refresh(prs)
             bits = []
@@ -1345,8 +1355,8 @@ def run_gui():
             if keyval == Gdk.KEY_e:
                 page.toggle_drawer(not page.split.get_show_sidebar())
                 return True
-            if keyval == Gdk.KEY_Escape and self.merge_split.get_show_sidebar():
-                self.toggle_merge(False)
+            if keyval == Gdk.KEY_Escape and page.merge_split.get_show_sidebar():
+                page.toggle_merge(False)
                 return True
             if keyval == Gdk.KEY_Escape and page.split.get_show_sidebar():
                 page.toggle_drawer(False)
@@ -1363,7 +1373,7 @@ def run_gui():
                 self.on_new(None)
                 return True
             if keyval == Gdk.KEY_p:
-                self.toggle_merge(not self.merge_split.get_show_sidebar())
+                page.toggle_merge(not page.merge_split.get_show_sidebar())
                 return True
             if keyval == Gdk.KEY_Escape and page.dim.get_visible():
                 page.hide_detail()

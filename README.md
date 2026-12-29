@@ -14,8 +14,8 @@ nova do Ptyxis (`claude --resume <id>` na pasta original). Sessões de um comand
 
 **Contas.** Cada conta do Claude Code (pasta de config própria) ganha uma aba, com a contagem de
 sessões vivas no rótulo (`Trabalho (3)`). Quando a aba que você *não* está olhando tem sessão
-**esperando você**, um ponto vermelho aparece no rótulo dela. O drawer de encerradas, o botão **+**
-e o retomar valem para a conta da aba aberta (para conta diferente da padrão o comando sobe com
+**esperando você** ou PR para mergear, um ponto vermelho aparece no rótulo dela. O drawer de encerradas,
+a gaveta de PRs com o sininho, o botão **+** e o retomar valem para a conta da aba aberta (para conta diferente da padrão o comando sobe com
 `CLAUDE_CONFIG_DIR=<pasta>`); as teclas `[` e `]` trocam de aba. Pasta ausente ou sem `sessions/` =
 conta vazia, sem erro. A lista fica na constante `ACCOUNTS` no topo de `claude_dash.py`:
 
@@ -81,8 +81,9 @@ pr-aguardar https://github.com/<dono>/<repo>/pull/<n>
 - O merge do painel consulta o PR de novo, recusa se entrou commit depois do que está na tela ou se
   algo deixou de estar verde, e usa `gh pr merge --merge --match-head-commit`. Quando o GitHub responde
   `BLOCKED` com tudo verde (ruleset que restringe quem atualiza a branch), acrescenta `--admin`.
-- O registro fica em `~/.local/state/claude-dash/prs/` (`CLAUDE_DASH_PRS` troca a pasta, para teste). O
-  painel só lê essa pasta; não consulta o GitHub até o clique em mergear.
+- O registro fica em `~/.local/state/claude-dash/prs/` (`CLAUDE_DASH_PRS` troca a pasta, para teste), com
+  a conta do chat (`CLAUDE_CONFIG_DIR` de quem rodou), que decide a aba em que o PR aparece. O painel só
+  lê essa pasta; não consulta o GitHub até o clique em mergear.
 
 ## Requisitos
 
