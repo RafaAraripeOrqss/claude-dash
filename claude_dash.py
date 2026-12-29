@@ -26,7 +26,7 @@ foca a janela (o Ptyxis não deixa escolher a aba de fora).
     python3 claude_dash.py --text       # imprime a tabela (agrupada por conta) e sai
     python3 claude_dash.py --shot x.png # renderiza a janela em PNG e sai (--account <nome> escolhe a aba)
 
-PRs esperando merge: a faixa acima dos cards lista os PRs que algum chat registrou com `pr-aguardar`
+PRs esperando merge: a área «Para mergear», à direita das sessões, lista os PRs que algum chat registrou com `pr-aguardar`
 (pr_watch.py). O painel só lê o registro local; quem consulta o GitHub é a espera de cada chat. O merge
 sai do detalhe do PR, com uma consulta nova antes, e a espera do chat o acorda.
 
@@ -110,7 +110,9 @@ TAIL_CHUNK = 1024 * 1024  # bloco lido do fim do transcript, recuando até achar
 SCAN_CAP = 64 * 1024 * 1024  # teto da primeira leitura de um transcript (depois só lê o que entrou)
 EXCERPT_CHARS = 260       # tamanho do trecho da última mensagem
 
+MERGE_WIDTH = 380  # largura da área «Para mergear»
 SHOT = None  # --shot <png>: salva a janela e sai
+SHOT_SIZE = None  # --size LxA: tamanho da captura
 DBUS_DEST = "org.gnome.Shell"
 DBUS_PATH = "/de/lucaswerkmeister/ActivateWindowByTitle"
 DBUS_IFACE = "de.lucaswerkmeister.ActivateWindowByTitle"
@@ -485,7 +487,7 @@ def message_markup(text):
     """Markdown simples do PR (negrito, código, link, título) em marcação do Pango."""
     from xml.sax.saxutils import escape, quoteattr
     out = []
-    for part in re.split(r"(`[^`\n]+`|\[[^\]\n]+\]\(https?://[^)\s]+\)|https?://[^\s)]+)", text):
+    for part in re.split(r"(`[^`\n]+`|\[[^\]\n]+\]\(https?://[^)\s]+\)|https?://[^\s)]*[^\s).,;:])", text):
         link = re.fullmatch(r"\[(.+)\]\((https?://.+)\)", part)
         if link:
             out.append(f"<a href={quoteattr(link[2])}>{escape(link[1].strip('`'))}</a>")
@@ -538,35 +540,35 @@ def focus_session(s):
 # ----------------------------------------------------------------------------- GTK
 CSS = b"""
 flowboxchild.sess { border-radius: 12px; padding: 12px 14px; margin: 0;
-                    border-left: 8px solid @borders; background: @card_bg_color;
+                    border-left: 4px solid @borders; background: @card_bg_color;
                     color: @window_fg_color; }
 flowboxchild.sess:hover { filter: brightness(1.06); }
 flowboxchild.sess.parked { opacity: 0.55; }
 flowboxchild.sess.parked:hover { opacity: 1; }
 flowboxchild.sess:backdrop, flowboxchild.sess:backdrop label { color: @window_fg_color; opacity: 1; }
-flowboxchild.st-idle    { border-left-color: @success_color; background: alpha(@success_color, 0.22); }
-flowboxchild.st-busy    { border-left-color: @warning_color; background: alpha(@warning_color, 0.28); }
-flowboxchild.st-waiting { border-left-color: @error_color;   background: alpha(@error_color,   0.30); }
-flowboxchild.st-shell   { border-left-color: @blue_2; background: alpha(@blue_2, 0.22); }
-flowboxchild.sess label.title { font-weight: 800; font-size: 1.08em; }
+flowboxchild.st-idle    { border-left-color: @success_color; background: alpha(@success_color, 0.13); }
+flowboxchild.st-busy    { border-left-color: @warning_color; background: alpha(@warning_color, 0.16); }
+flowboxchild.st-waiting { border-left-color: @error_color;   background: alpha(@error_color,   0.22); }
+flowboxchild.st-shell   { border-left-color: @blue_2; background: alpha(@blue_2, 0.13); }
+flowboxchild.sess label.title { font-weight: 700; font-size: 1.08em; }
 flowboxchild.sess button.expand { min-width: 22px; min-height: 22px; padding: 2px; opacity: 0.7; margin-top: -4px; margin-right: -6px; }
 flowboxchild.sess button.expand:hover { opacity: 1; }
 .tab-dot { color: @error_color; font-size: 0.8em; }
 .scrim { background: alpha(black, 0.6); }
-.detail { border-radius: 16px; padding: 20px 24px 18px 24px; border-left: 10px solid @borders;
+.detail { border-radius: 16px; padding: 20px 24px 18px 24px; border-left: 4px solid @borders;
           background: @window_bg_color; color: @window_fg_color;
           box-shadow: 0 10px 40px alpha(black, 0.55), 0 0 0 1px alpha(@window_fg_color, 0.08); }
-.detail.st-idle    { border-left-color: @success_color; background: mix(@window_bg_color, @success_color, 0.22); }
-.detail.st-busy    { border-left-color: @warning_color; background: mix(@window_bg_color, @warning_color, 0.28); }
-.detail.st-waiting { border-left-color: @error_color;   background: mix(@window_bg_color, @error_color,   0.30); }
-.detail.st-shell   { border-left-color: @blue_2; background: mix(@window_bg_color, @blue_2, 0.24); }
+.detail.st-idle    { border-left-color: @success_color; background: mix(@window_bg_color, @success_color, 0.09); }
+.detail.st-busy    { border-left-color: @warning_color; background: mix(@window_bg_color, @warning_color, 0.10); }
+.detail.st-waiting { border-left-color: @error_color;   background: mix(@window_bg_color, @error_color,   0.14); }
+.detail.st-shell   { border-left-color: @blue_2; background: mix(@window_bg_color, @blue_2, 0.09); }
 .detail label.title { font-weight: 900; font-size: 1.35em; }
 .detail label.dim   { color: alpha(@window_fg_color, 0.65); font-size: 0.9em; }
 .detail label.status-idle    { color: @success_color; font-weight: 600; }
 .detail label.status-busy    { color: @warning_color; font-weight: 600; }
 .detail label.status-waiting { color: @error_color;   font-weight: 600; }
 .detail label.status-shell   { color: @blue_2; font-weight: 600; }
-.detail label.message { font-size: 1.02em; line-height: 1.45; }
+.detail label.message { font-size: 1.02em; line-height: 1.35; }
 .drawer { background: @window_bg_color; border-left: 1px solid alpha(@window_fg_color, 0.12); }
 .drawer label.title { font-weight: 800; font-size: 1.04em; }
 .drawer label.dim { color: alpha(@window_fg_color, 0.6); font-size: 0.88em; }
@@ -574,21 +576,24 @@ flowboxchild.sess button.expand:hover { opacity: 1; }
 list.closed { background: transparent; }
 list.closed row.closed-row { border-radius: 12px; padding: 12px 14px; margin: 5px 4px;
                                 background: alpha(@window_fg_color, 0.07);
-                                border-left: 7px solid alpha(@window_fg_color, 0.35);
+                                border-left: 4px solid alpha(@window_fg_color, 0.3);
                                 box-shadow: 0 1px 3px alpha(black, 0.35); }
 list.closed row.closed-row:hover { background: alpha(@window_fg_color, 0.13); }
-.prbar { margin: 8px 12px 0 12px; }
-.prbar label.head { font-weight: 800; font-size: 0.92em; color: alpha(@window_fg_color, 0.75); margin: 0 2px 4px 2px; }
-list.prs { background: transparent; }
-list.prs row.pr-row { border-radius: 10px; padding: 8px 12px; margin: 2px 0; background: alpha(@window_fg_color, 0.07);
-                      border-left: 7px solid alpha(@window_fg_color, 0.35); }
-list.prs row.pr-row:hover { background: alpha(@window_fg_color, 0.13); }
-list.prs row.pr-pronto { border-left-color: @purple_2; background: alpha(@purple_2, 0.20); }
-list.prs row.pr-pronto:hover { background: alpha(@purple_2, 0.28); }
-list.prs row.pr-fechado { opacity: 0.6; }
-list.prs label.title { font-weight: 700; }
-list.prs label.dim { color: alpha(@window_fg_color, 0.65); font-size: 0.9em; }
-.detail.pr-pronto { border-left-color: @purple_2; background: mix(@window_bg_color, @purple_2, 0.18); }
+.area-title { font-weight: 800; font-size: 1.12em; }
+.area-count { color: alpha(@window_fg_color, 0.55); font-size: 1.0em; }
+.merge-area { background: @sidebar_bg_color; }
+.merge-area label.chat { color: alpha(@window_fg_color, 0.65); font-size: 0.9em; }
+.merge-area list.boxed-list row { padding: 12px 10px 12px 14px; }
+.merge-area label.pr-title { font-weight: 600; }
+.merge-area label.pr-repo { color: alpha(@window_fg_color, 0.6); font-size: 0.9em; }
+.pr-state { font-size: 0.9em; color: alpha(@window_fg_color, 0.6); }
+.pr-state.ready { color: @accent_color; font-weight: 600; }
+.merge-area row.gone label, .merge-area row.gone .pr-state.ready { color: alpha(@window_fg_color, 0.5); }
+.pr-sheet { border-radius: 16px; background: @dialog_bg_color; color: @dialog_fg_color;
+            box-shadow: 0 12px 44px alpha(black, 0.5), 0 0 0 1px alpha(@window_fg_color, 0.09); }
+.pr-sheet label.title { font-weight: 800; font-size: 1.3em; }
+.pr-sheet label.dim { color: alpha(@window_fg_color, 0.65); font-size: 0.92em; }
+.pr-sheet label.message { line-height: 1.35; }
 flowboxchild.sess label.dim   { color: alpha(@window_fg_color, 0.65); font-size: 0.9em; }
 flowboxchild.sess label.last  { color: alpha(@window_fg_color, 0.85); font-size: 0.92em; }
 flowboxchild.sess label.status-idle,    flowboxchild.sess:backdrop label.status-idle    { color: @success_color; font-weight: 600; }
@@ -602,7 +607,18 @@ def run_gui():
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
-    from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
+    from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango
+
+    def set_message(label, text):
+        """Texto do Claude ou do PR com negrito, código e link; se a marcação não fechar, o texto cru."""
+        markup = message_markup(text)
+        try:
+            # <a> é do GtkLabel, não do Pango: vira <u> só para conferir se as marcas fecham
+            Pango.parse_markup(re.sub(r"<(/?)a\b[^>]*>", r"<\1u>", markup), -1, "\0")
+        except GLib.Error:
+            label.set_text(text)
+        else:
+            label.set_markup(markup)
 
     class Card(Gtk.FlowBoxChild):
         def __init__(self, s, on_expand, on_stop):
@@ -654,14 +670,15 @@ def run_gui():
             parts = []
             if s["name"] != title:
                 parts.append(s["name"])
-            parts.append(os.path.basename(s["cwd"]) or s["cwd"])
+            if s["cwd"] != HOME:  # quase toda sessão abre na home; o nome dela em todo card é ruído
+                parts.append(os.path.basename(s["cwd"]) or s["cwd"])
             if s["kind"] != "interactive":
                 parts.append(("sem terminal" if s["parked"] else "background · " + ("terminal anexado" if s["attached"] else "sem terminal")))
             if retire_label(s):
                 parts.append(retire_label(s))
             if s.get("detail"):
                 parts.append(s["detail"])
-            self.sub.set_text("· " + " · ".join(parts))
+            self.sub.set_text("· " + " · ".join(parts) if parts else "")
             self.last.set_text(s["last"] or "")
             self.last.set_visible(bool(s["last"]))
             self.expand.set_visible(bool(s["last_full"]))
@@ -675,6 +692,7 @@ def run_gui():
             self.cards = {}
             self.rows = []
             self.detail_pid = None
+            self.d_raw = None
             self.flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, activate_on_single_click=True,
                                     min_children_per_line=2, max_children_per_line=2, homogeneous=True,
                                     row_spacing=10, column_spacing=10, valign=Gtk.Align.START,
@@ -792,8 +810,10 @@ def run_gui():
                                  s.get("detail")) if p]
             self.d_sub.set_text("· " + " · ".join(parts))
             self.d_stop.set_visible(s["kind"] != "interactive" and bool(s["job_id"]))
-            if self.d_text.get_text() != (s["last_full"] or ""):
-                self.d_text.set_text(s["last_full"] or "(sem mensagem ainda)")
+            text = s["last_full"] or "(sem mensagem ainda)"
+            if self.d_raw != text:  # só quando muda, para não perder a seleção
+                self.d_raw = text
+                set_message(self.d_text, text)
 
         def hide_detail(self):
             self.dim.set_visible(False)
@@ -869,49 +889,82 @@ def run_gui():
             if msg:
                 self.toast(msg)
 
-    class PrBar(Gtk.Box):
-        """Faixa «esperando seu merge»: some quando nenhum chat está esperando PR."""
+    def pr_state(p):
+        """Linha de situação do PR: ícone + texto; só o pronto ganha a cor de destaque."""
+        ready = p["situacao"] == "pronto"
+        box = Gtk.Box(spacing=6, css_classes=["pr-state"] + (["ready"] if ready else []))
+        box.append(Gtk.Image(icon_name="object-select-symbolic" if ready else "content-loading-symbolic", pixel_size=14))
+        text = f"Pronto para {p['base']}" if ready else p["motivo"][:1].upper() + p["motivo"][1:]
+        box.append(Gtk.Label(label=text, xalign=0, ellipsize=Pango.EllipsizeMode.END))
+        return box
+
+    class MergeArea(Gtk.Box):
+        """Área «Para mergear», separada das sessões; some quando nenhum chat está esperando PR."""
 
         def __init__(self, win):
-            super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["prbar"], visible=False)
+            super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["merge-area"], visible=False)
             self.win = win
             self.shown = None
-            self.head = Gtk.Label(xalign=0, css_classes=["head"])
-            self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, activate_on_single_click=True,
-                                    css_classes=["prs"])
-            self.list.connect("row-activated", lambda _l, row: win.pr_detail.open(row.pr))
-            self.scroll = Gtk.ScrolledWindow(child=self.list, hscrollbar_policy=Gtk.PolicyType.NEVER,
-                                             propagate_natural_height=True, max_content_height=230)
-            self.append(self.head)
+            head = Gtk.Box(spacing=8, margin_top=14, margin_bottom=6, margin_start=16, margin_end=16)
+            head.append(Gtk.Label(label="Para mergear", xalign=0, css_classes=["area-title"]))
+            self.count = Gtk.Label(xalign=0, css_classes=["area-count"])
+            head.append(self.count)
+            self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, margin_top=6, margin_bottom=16,
+                                  margin_start=16, margin_end=16)
+            self.append(head)
+            self.scroll = Gtk.ScrolledWindow(child=self.groups, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
             self.append(self.scroll)
 
         def refresh(self, prs):
-            lines = [(p, self.win.pr_line(p)) for p in prs]
-            key = [(p["url"], p["title"], p["situacao"], p["viva"], line) for p, line in lines]
+            groups = {}
+            for p in prs:
+                groups.setdefault(self.win.pr_chat(p), []).append(p)
+            key = [(chat, [(p["url"], p["title"], p["base"], p["situacao"], p["motivo"], p["viva"]) for p in ps])
+                   for chat, ps in groups.items()]
             if key == self.shown:
                 return
             self.shown = key
             self.set_visible(bool(prs))
-            ready = sum(p["viva"] and p["situacao"] == "pronto" for p in prs)
-            self.head.set_text(f"PRs esperando seu merge ({ready} pronto{'s' if ready != 1 else ''} de {len(prs)})")
-            while (row := self.list.get_row_at_index(0)) is not None:
-                self.list.remove(row)
-            for p, line in lines:
-                row = Gtk.ListBoxRow(activatable=True, css_classes=["pr-row", pr_class(p)])
-                row.pr = p
-                box = Gtk.Box(spacing=8)
-                text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
-                text.append(Gtk.Label(label=p["title"], xalign=0, ellipsize=Pango.EllipsizeMode.END,
-                                      css_classes=["title"]))
-                text.append(Gtk.Label(label=line, xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["dim"]))
-                box.append(text)
-                if not p["viva"]:
-                    x = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat", "circular"],
-                                   valign=Gtk.Align.CENTER, tooltip_text="Tirar da lista (o PR não muda)")
-                    x.connect("clicked", lambda _b, p=p: self.dismiss(p))
-                    box.append(x)
-                row.set_child(box)
-                self.list.append(row)
+            self.count.set_text(str(len(prs)))
+            while (old := self.groups.get_first_child()) is not None:
+                self.groups.remove(old)
+            for chat, ps in groups.items():
+                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                box.append(Gtk.Label(label=chat, xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["chat"],
+                                     tooltip_text="Chat que pediu o merge e será avisado"))
+                rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, activate_on_single_click=True,
+                                   css_classes=["boxed-list"])
+                rows.connect("row-activated", lambda _l, row: self.win.pr_detail.open(row.pr))
+                for p in ps:
+                    rows.append(self.row(p))
+                box.append(rows)
+                self.groups.append(box)
+
+        def row(self, p):
+            row = Gtk.ListBoxRow(activatable=True, css_classes=[] if p["viva"] else ["gone"])
+            row.pr = p
+            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, hexpand=True)
+            text.append(Gtk.Label(label=p["title"], xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, lines=2,
+                                  ellipsize=Pango.EllipsizeMode.END, css_classes=["pr-title"]))
+            text.append(Gtk.Label(label=f"{p['repo']} #{p['number']}", xalign=0, ellipsize=Pango.EllipsizeMode.END,
+                                  css_classes=["pr-repo"]))
+            state = pr_state(p)
+            state.set_margin_top(4)
+            text.append(state)
+            box = Gtk.Box(spacing=8)
+            box.append(text)
+            if p["viva"]:
+                box.append(Gtk.Image(icon_name="go-next-symbolic", css_classes=["dim-label"], valign=Gtk.Align.CENTER))
+            else:
+                x = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat", "circular"],
+                               valign=Gtk.Align.CENTER, tooltip_text="Tirar da lista (o PR não muda)")
+                x.connect("clicked", lambda _b: self.dismiss(p))
+                box.append(x)
+            row.set_child(box)
+            return row
+
+        def first(self):
+            return self.groups.get_first_child().get_last_child().get_row_at_index(0)
 
         def dismiss(self, pr):
             for e in pr["esperas"]:
@@ -924,28 +977,37 @@ def run_gui():
         def __init__(self, win):
             super().__init__(css_classes=["scrim"], visible=False, hexpand=True, vexpand=True)
             self.win, self.pr, self.merging = win, None, False
-            self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, css_classes=["detail"],
-                                 halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, width_request=680, hexpand=True)
-            self.title = Gtk.Label(xalign=0, wrap=True, css_classes=["title"])
-            self.sub = Gtk.Label(xalign=0, wrap=True, css_classes=["dim"])
-            self.text = Gtk.Label(xalign=0, yalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, selectable=True,
-                                  css_classes=["message"], margin_end=6)
-            scroll = Gtk.ScrolledWindow(child=self.text, hscrollbar_policy=Gtk.PolicyType.NEVER,
-                                        propagate_natural_height=True, max_content_height=480,
-                                        margin_top=10, margin_bottom=6)
-            self.note = Gtk.Label(xalign=0, wrap=True, css_classes=["error"], visible=False)
-            btns = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_top=6)
-            close = Gtk.Button(label="Fechar")
+            self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["pr-sheet"], hexpand=True,
+                                 halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, width_request=720)
+            self.title = Gtk.Label(xalign=0, wrap=True, css_classes=["title"], hexpand=True)
+            close = Gtk.Button(icon_name="window-close-symbolic", css_classes=["flat", "circular"],
+                               valign=Gtk.Align.START, tooltip_text="Fechar (Esc)")
             close.connect("clicked", lambda _b: self.hide())
-            self.chat = Gtk.Button(label="Ir para o chat")
-            self.chat.connect("clicked", self.on_chat)
+            top = Gtk.Box(spacing=12)
+            top.append(self.title)
+            top.append(close)
+            self.sub = Gtk.Label(xalign=0, wrap=True, css_classes=["dim"])
+            self.state = Gtk.Box(margin_top=6)
+            head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=20, margin_bottom=16,
+                           margin_start=24, margin_end=16)
+            for w in (top, self.sub, self.state):
+                head.append(w)
+            self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=16, margin_bottom=16,
+                                margin_start=24, margin_end=24)
+            scroll = Gtk.ScrolledWindow(child=self.body, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                        propagate_natural_height=True, max_content_height=440)
+            self.note = Gtk.Label(xalign=0, wrap=True, css_classes=["error"], visible=False, margin_top=12,
+                                  margin_start=24, margin_end=24)
+            btns = Gtk.Box(spacing=8, margin_top=14, margin_bottom=16, margin_start=24, margin_end=24)
             web = Gtk.Button(label="Abrir no GitHub")
             web.connect("clicked", lambda _b: Gtk.UriLauncher(uri=self.pr["url"]).launch(self.win, None, None))
-            self.go = Gtk.Button(css_classes=["suggested-action"])
+            self.chat = Gtk.Button(label="Ir para o chat")
+            self.chat.connect("clicked", self.on_chat)
+            self.go = Gtk.Button(css_classes=["suggested-action"], hexpand=True, halign=Gtk.Align.END)
             self.go.connect("clicked", self.on_merge)
-            for b in (close, self.chat, web, self.go):
+            for b in (web, self.chat, self.go):
                 btns.append(b)
-            for w in (self.title, self.sub, scroll, self.note, btns):
+            for w in (head, Gtk.Separator(), scroll, Gtk.Separator(), self.note, btns):
                 self.panel.append(w)
             self.append(self.panel)
             click = Gtk.GestureClick()
@@ -954,10 +1016,27 @@ def run_gui():
 
         def open(self, pr):
             self.pr = pr
-            self.text.set_markup(message_markup(pr["confere"] or "(PR sem descrição)"))
+            self.fill_body(pr["confere"] or "Este PR não tem descrição.")
             self.say("")
             self.fill()
             self.set_visible(True)
+
+        def fill_body(self, text):
+            """Uma linha do PR por rótulo; item de lista ganha recuo próprio, para a quebra alinhar com o texto."""
+            while (old := self.body.get_first_child()) is not None:
+                self.body.remove(old)
+            for line in text.split("\n"):
+                if not line.strip():
+                    continue
+                indent, mark, rest = re.match(r"( *)(\d+\.|[-*](?= ))? *(.*)", line).groups()
+                row = Gtk.Box(spacing=8, margin_start=len(indent) * 7)
+                if mark:
+                    row.append(Gtk.Label(label=mark if mark[0].isdigit() else "•", yalign=0, css_classes=["message"]))
+                label = Gtk.Label(xalign=0, yalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, selectable=True,
+                                  hexpand=True, css_classes=["message"])
+                set_message(label, rest)
+                row.append(label)
+                self.body.append(row)
 
         def say(self, msg):
             self.note.set_text(msg)
@@ -984,9 +1063,12 @@ def run_gui():
 
         def fill(self):
             p = self.pr
-            self.panel.set_css_classes(["detail", pr_class(p)])
             self.title.set_text(p["title"])
-            self.sub.set_text(self.win.pr_line(p) + f" · {p['head']} · commit {p['sha'][:8]}")
+            self.sub.set_text(f"{p['repo']} #{p['number']}, branch {p['head']}, commit {p['sha'][:8]}\n"
+                              f"Chat: {self.win.pr_chat(p)}")
+            while (old := self.state.get_first_child()) is not None:
+                self.state.remove(old)
+            self.state.append(pr_state(p))
             self.chat.set_visible(self.win.pr_session(p) is not None)
             self.go.set_label("Mergeando…" if self.merging else f"Mergear em {p['base']}")
             self.go.set_sensitive(p["situacao"] == "pronto" and not self.merging)
@@ -1032,9 +1114,6 @@ def run_gui():
 
             threading.Thread(target=work, daemon=True).start()
 
-    def pr_class(p):
-        return "pr-fechado" if not p["viva"] else "pr-pronto" if p["situacao"] == "pronto" else "pr-espera"
-
     class Win(Adw.ApplicationWindow):
         def __init__(self, app):
             super().__init__(application=app, title="Claude Dash", default_width=760, default_height=520)
@@ -1051,7 +1130,7 @@ def run_gui():
             # uma aba por conta: botões ligados (rótulo com contagem + ponto vermelho) sobre uma Gtk.Stack
             self.pages, self.tabs = {}, {}
             self.pstack = Gtk.Stack(hexpand=True, vexpand=True)
-            tabbar = Gtk.Box(css_classes=["linked"], halign=Gtk.Align.CENTER, margin_top=8, margin_bottom=2)
+            tabbar = Gtk.Box(css_classes=["linked"], valign=Gtk.Align.CENTER)
             first_btn = None
             for name, cfg in ACCOUNTS:
                 page = AccountPage(self, name, cfg)
@@ -1073,15 +1152,30 @@ def run_gui():
                 btn.connect("toggled", self.on_tab, name)
                 tabbar.append(btn)
                 self.tabs[name] = (btn, label, dot)
-            self.tabbar = tabbar
-            self.main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            # duas áreas: sessões (com as abas de conta, que só valem para elas) e, à direita, a fila de merge
+            head = Gtk.Box(spacing=14, margin_top=8, margin_start=14, margin_end=14)
+            head.append(Gtk.Label(label="Sessões", css_classes=["area-title"]))
+            head.append(tabbar)
+            sessions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True, vexpand=True)
+            sessions.append(head)
+            sessions.append(self.pstack)
             self.pr_detail = PrDetail(self)
-            self.prbar = PrBar(self)
-            self.main.append(tabbar)
-            self.main.append(self.prbar)
-            self.main.append(self.pstack)
-            layers = Gtk.Overlay(child=self.main)
+            self.merge = MergeArea(self)
+            self.merge.set_size_request(MERGE_WIDTH, -1)
+            self.divider = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+            self.merge.bind_property("visible", self.divider, "visible", GObject.BindingFlags.SYNC_CREATE)
+            self.main = Gtk.Box()
+            for w in (sessions, self.divider, self.merge):
+                self.main.append(w)
+            layers = Gtk.Overlay(child=self.main, css_classes=["background"])  # fundo próprio, para o --shot
             layers.add_overlay(self.pr_detail)
+            self.layers = layers
+            # janela estreita: a fila vai para cima das sessões, com a divisória na horizontal
+            self.set_size_request(480, 360)
+            narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 980px"))
+            narrow.connect("apply", lambda _b: self.stack_areas(True))
+            narrow.connect("unapply", lambda _b: self.stack_areas(False))
+            self.add_breakpoint(narrow)
             view = Adw.ToolbarView(content=layers)
             view.add_top_bar(header)
             self.set_content(view)
@@ -1100,7 +1194,7 @@ def run_gui():
                 if "--open" in sys.argv:
                     GLib.timeout_add(600, lambda: (self.open_first(), False)[1])
                 if "--open-pr" in sys.argv:
-                    GLib.timeout_add(600, lambda: (self.prbar.list.get_row_at_index(0).activate(), False)[1])
+                    GLib.timeout_add(600, lambda: (self.merge.first().activate(), False)[1])
                 if "--drawer" in sys.argv:
                     GLib.timeout_add(600, lambda: (self.page.toggle_drawer(True), False)[1])
                 GLib.timeout_add(2500, self.shot)
@@ -1117,16 +1211,28 @@ def run_gui():
         def page(self):
             return self.pages[self.current]
 
+        def stack_areas(self, stacked):
+            sessions = self.pstack.get_parent()
+            order = (self.merge, self.divider, sessions) if stacked else (sessions, self.divider, self.merge)
+            for before, w in zip((None, *order), order):
+                self.main.reorder_child_after(w, before)
+            self.main.set_orientation(Gtk.Orientation.VERTICAL if stacked else Gtk.Orientation.HORIZONTAL)
+            self.divider.set_orientation(Gtk.Orientation.HORIZONTAL if stacked else Gtk.Orientation.VERTICAL)
+            self.merge.set_size_request(-1 if stacked else MERGE_WIDTH, -1)
+            self.merge.scroll.set_vexpand(not stacked)
+            self.merge.scroll.set_propagate_natural_height(stacked)
+            self.merge.scroll.set_max_content_height(230 if stacked else -1)
+
         def pr_session(self, pr):
             """Sessão viva que espera este PR (a da espera mais recente), ou None."""
             rows = {s["session_id"]: s for page in self.pages.values() for s in page.rows}
             return next((rows[e["session_id"]] for e in pr["esperas"] if e["viva"] and e["session_id"] in rows), None)
 
-        def pr_line(self, pr):
+        def pr_chat(self, pr):
             s = self.pr_session(pr)
-            chat = f"«{s['title'] or s['name']}»" if s else "chat fechado, ninguém acompanha" if not pr["viva"] else "chat fora da lista"
-            state = {"pronto": "pronto, "}.get(pr["situacao"], "") + pr["motivo"]
-            return f"{pr['repo']} #{pr['number']} → {pr['base']} · {state} · {chat}"
+            if s:
+                return s["title"] or s["name"]
+            return "Chat fora da lista" if pr["viva"] else "Chat fechado, ninguém acompanha"
 
         def open_first(self):
             child = self.page.flow.get_child_at_index(0)
@@ -1169,7 +1275,7 @@ def run_gui():
                     key = "parked" if s["parked"] else s["status"]
                     n[key] = n.get(key, 0) + 1
             self.update_tabs()
-            self.prbar.refresh(prs)
+            self.merge.refresh(prs)
             self.pr_detail.refresh(prs)
             bits = []
             ready = sum(p["viva"] and p["situacao"] == "pronto" for p in prs)
@@ -1189,33 +1295,16 @@ def run_gui():
         def shot(self):
             """Renderiza o conteúdo direto do nó de cena (não depende de frame do compositor)."""
             from gi.repository import Graphene
-            root = self.main
+            root = self.layers
             w, h = root.get_width(), root.get_height()
             if w == 0 or h == 0:
                 return True
+            if SHOT_SIZE:  # tela maior que o display virtual: aloca à mão, só para a captura
+                w, h = SHOT_SIZE
+            root.measure(Gtk.Orientation.HORIZONTAL, -1)
+            root.allocate(w, h, -1, None)
             snap = Gtk.Snapshot()
-            snap.append_color(Gdk.RGBA(red=0.14, green=0.14, blue=0.14, alpha=1), Graphene.Rect().init(0, 0, w, h))
-
-            def paint(widget):
-                parent = widget.get_parent()
-                ok, b = parent.compute_bounds(root)  # snapshot_child já aplica a posição do filho no pai
-                if not ok:
-                    return
-                snap.save()
-                snap.translate(Graphene.Point().init(b.origin.x, b.origin.y))
-                parent.snapshot_child(widget, snap)
-                snap.restore()
-            page = self.page
-            paint(self.tabbar)
-            if self.prbar.get_visible():
-                paint(self.prbar)
-            paint(page.stack)
-            if page.dim.get_visible():
-                paint(page.dim)
-            if page.split.get_show_sidebar():
-                paint(page.drawer)
-            if self.pr_detail.get_visible():
-                paint(self.pr_detail)
+            root.get_parent().snapshot_child(root, snap)
             node = snap.to_node()
             if node is None:
                 return True
@@ -1277,7 +1366,10 @@ def run_gui():
             prov.load_from_data(CSS)
             Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov, 800)
             win = self.props.active_window or Win(self)
-            win.maximize()
+            if SHOT_SIZE:
+                win.set_default_size(*SHOT_SIZE)
+            else:
+                win.maximize()
             win.present()
 
     sys.exit(App().run([sys.argv[0]]))
@@ -1289,4 +1381,6 @@ if __name__ == "__main__":
     else:
         if "--shot" in sys.argv:
             SHOT = sys.argv[sys.argv.index("--shot") + 1]
+        if SHOT and "--size" in sys.argv:
+            SHOT_SIZE = tuple(map(int, sys.argv[sys.argv.index("--size") + 1].split("x")))
         run_gui()

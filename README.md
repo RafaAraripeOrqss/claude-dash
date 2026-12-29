@@ -26,16 +26,17 @@ ACCOUNTS = [
 ]
 ```
 
-**PRs esperando merge.** Uma faixa acima dos cards lista os PRs que algum chat pôs na fila com
-`pr-aguardar <url>` (ver abaixo). Roxo = pronto para mergear, cinza = falta algo (check rodando,
-rascunho), apagado = o chat foi fechado e ninguém acompanha (o ✕ tira da lista). Clique abre o detalhe,
-com a seção «Confere aqui» do PR (ou o começo da descrição) e o botão de mergear. Sem PR na fila, a
-faixa some.
+**PRs esperando merge.** A área «Para mergear», à direita das sessões, lista os PRs que algum chat pôs
+na fila com `pr-aguardar <url>` (ver abaixo), agrupados pelo chat que pediu. O visto na cor de destaque
+diz que está pronto; reticências, que falta algo (check rodando, rascunho); apagado, que o chat foi
+fechado e ninguém acompanha (o ✕ tira da lista). Clique abre o detalhe, com a seção «Confere aqui» do PR
+(ou o começo da descrição) e o botão de mergear. Em janela estreita a área vai para cima das sessões;
+sem PR na fila, some.
 
 ```bash
 claude-dash                 # janela GTK (também no menu do GNOME: "Claude Dash", ícone Cⁿ)
 claude-dash --text          # tabela no terminal, agrupada por conta (cabeçalho "== Trabalho (2) ==")
-claude-dash --shot x.png    # renderiza a janela e sai (conferência); --account <nome> escolhe a aba, --open abre o detalhe do 1º card, --drawer o drawer, --open-pr o 1º PR
+claude-dash --shot x.png    # renderiza a janela e sai (conferência); --account <nome> escolhe a aba, --open abre o detalhe do 1º card, --drawer o drawer, --open-pr o 1º PR, --size LxA o tamanho
 ```
 
 ## Como funciona
@@ -71,11 +72,11 @@ O chat que abriu o PR decide se quer usar. Ele roda, em segundo plano:
 pr-aguardar https://github.com/<dono>/<repo>/pull/<n>
 ```
 
-- Enquanto a espera vive, o PR está na faixa do painel e o card do chat mostra «Aguardando merge».
+- Enquanto a espera vive, o PR está na lista do painel e o card do chat mostra «Aguardando merge».
   Ela consulta o GitHub (`gh`) a cada 60 s, sem gastar token, e termina quando o PR é mergeado, no
   painel ou no site. O fim do comando acorda o chat com «PR mergeado… Acompanhe o rollout e siga».
 - Também termina, com outro código de saída, se o PR for fechado (3), se precisar do chat (4: check
-  vermelho, conflito, branch atrás onde a regra exige branch em dia) ou após 72 h (6). Assim a faixa só
+  vermelho, conflito, branch atrás onde a regra exige branch em dia) ou após 72 h (6). Assim a lista só
   tem o que depende de quem mergeia.
 - O merge do painel consulta o PR de novo, recusa se entrou commit depois do que está na tela ou se
   algo deixou de estar verde, e usa `gh pr merge --merge --match-head-commit`. Quando o GitHub responde
@@ -88,7 +89,7 @@ pr-aguardar https://github.com/<dono>/<repo>/pull/<n>
 - GNOME em Wayland (testado no GNOME 50 / Ubuntu) e o terminal **Ptyxis**, uma sessão por janela.
 - Python 3 com `python3-gi`, GTK 4 e libadwaita (`apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1`).
 - Claude Code 2.1.x ou mais novo (é ele que grava `sessions/` na pasta de config).
-- Para a faixa de PRs: `gh` autenticado.
+- Para a lista de PRs: `gh` autenticado.
 - Extensão GNOME *Activate Window By Title* (o `install.sh` instala pelo próprio Shell).
 
 ## Instalação

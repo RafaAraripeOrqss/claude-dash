@@ -14,7 +14,7 @@ python3 -c 'import gi; gi.require_version("Gtk","4.0"); gi.require_version("Adw"
   && ok "python3-gi com GTK 4 e libadwaita" \
   || { warn "faltam python3-gi / gir1.2-gtk-4.0 / gir1.2-adw-1 (apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1)"; }
 command -v ptyxis >/dev/null && ok "ptyxis" || warn "ptyxis não encontrado: o foco e o botão + dependem dele"
-command -v gh >/dev/null && ok "gh" || warn "gh não encontrado: a faixa de PRs depende dele"
+command -v gh >/dev/null && ok "gh" || warn "gh não encontrado: a lista de PRs depende dele"
 command -v claude >/dev/null && ok "claude $(claude --version 2>/dev/null | head -1)" || warn "claude não está no PATH"
 [ "${XDG_SESSION_TYPE:-}" = "wayland" ] && [ "${XDG_CURRENT_DESKTOP:-}" != "${XDG_CURRENT_DESKTOP/GNOME/}" ] \
   && ok "GNOME Wayland" || warn "feito para GNOME Wayland; em outro ambiente o foco da janela não funciona"
